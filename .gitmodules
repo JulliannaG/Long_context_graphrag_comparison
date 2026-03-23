@@ -1,0 +1,12 @@
+[submodule "external_systems/raptor"]
+	path = external_systems/raptor
+	url = https://github.com/parthsarthi03/raptor.git
+[submodule "external_systems/graphrag"]
+	path = external_systems/graphrag
+	url = https://github.com/microsoft/graphrag.git
+[submodule "external_systems/lightrag"]
+	path = external_systems/lightrag
+	url = https://github.com/HKUDS/LightRAG.git
+[submodule "external_systems/sirerag"]
+	path = external_systems/sirerag
+	url = https://github.com/SalesforceAIResearch/SiReRAG.git
