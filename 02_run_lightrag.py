@@ -14,6 +14,10 @@ from sentence_transformers import SentenceTransformer
 
 from llama_index.core import Document
 from llama_index.core.node_parser import SentenceSplitter
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # ==========================================
 # WCSS LLM WRAPPER FOR LIGHTRAG (PARALLEL)
@@ -59,8 +63,8 @@ async def wcss_llm_model_func(prompt: str, system_prompt: str = None, history_me
                     response = await client.post(WCSS_URL, headers=headers, json=payload)
                     
                     if response.status_code == 429:
-                        print(f"      [⏳ HTTP 429] Rate limit hit. Backing off for 5s...")
-                        await asyncio.sleep(5.0)
+                        print(f"      [⏳ HTTP 429] Rate limit hit. Backing off for 15s...")
+                        await asyncio.sleep(15.0)
                         continue
                         
                     response.raise_for_status()
@@ -136,7 +140,13 @@ def load_processed_texts(filepath: Path, limit: Optional[int], chunk_size: int, 
 def main():
     args = setup_argparse()
     
-    docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+    if args.dataset.lower() == "2wiki":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_400_filtered.jsonl")
+    elif args.dataset.lower() == "literaryqa":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_51docs_stratified.jsonl")
+    else:
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+
     limit_str = f"_limit{args.limit}" if args.limit else ""
     working_dir = f"./data/indexes/lightrag_{args.dataset}_{args.split}_{args.chunk_size}{limit_str}_db"
     
@@ -177,12 +187,24 @@ def main():
     print(f"[3/4] Building Knowledge Graph (Parallel Extraction) in: {working_dir}...")
     start_time = time.perf_counter()
     
-    try:
-        # Spin up coroutines managed by LightRAG and our Semaphore
-        rag.insert(texts)
-    except Exception as e:
-        print(f"\n[ERROR] Pipeline failure: {e}")
-        return
+    # INŻYNIERSKI BATCHING: Zapis na dysk co 500 chunków
+    BATCH_SIZE = 500
+    total_chunks = len(texts)
+    
+    for i in range(0, total_chunks, BATCH_SIZE):
+        batch = texts[i:i+BATCH_SIZE]
+        current_batch_num = (i // BATCH_SIZE) + 1
+        total_batches = (total_chunks + BATCH_SIZE - 1) // BATCH_SIZE
+        
+        print(f"\n      >>> [BATCH {current_batch_num}/{total_batches}] Processing chunks {i} to {min(i+BATCH_SIZE, total_chunks)}...")
+        
+        try:
+            rag.insert(batch)
+            print(f"      <<< [SAVE] Batch {current_batch_num} completed. Progress saved safely to disk!")
+        except Exception as e:
+            print(f"\n      [ERROR] Pipeline failure at batch {current_batch_num}: {e}")
+            print(f"      [INFO] Previous batches are saved. Skipping this batch and continuing...")
+            continue
         
     end_time = time.perf_counter()
     duration = end_time - start_time

@@ -15,11 +15,7 @@ from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 # DATA LOADING & PROVENANCE TRACKING
 # ==========================================
 def load_processed_documents(filepath: Path, limit: Optional[int]) -> List[Document]:
-    """
-    Loads text from JSONL files and attaches tracking metadata (Provenance).
-    """
     documents = []
-    
     with open(filepath, "r", encoding="utf-8") as f:
         for idx, line in enumerate(f):
             if limit is not None and idx >= limit:
@@ -27,18 +23,11 @@ def load_processed_documents(filepath: Path, limit: Optional[int]) -> List[Docum
             
             data = json.loads(line)
             text_content = data.get("contents", data.get("text", ""))
-            
-            # Extract Document ID to track where the chunks come from!
             doc_id = data.get("id", data.get("paper_id", f"doc_{idx}"))
             
             if text_content.strip():
-                # Attach the ID to the metadata dictionary
-                doc = Document(
-                    text=text_content,
-                    metadata={"document_id": doc_id}
-                )
+                doc = Document(text=text_content, metadata={"document_id": doc_id})
                 documents.append(doc)
-                
     return documents
 
 # ==========================================
@@ -59,7 +48,15 @@ def setup_argparse():
 def main():
     args = setup_argparse()
     
-    docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+    if args.dataset.lower() == "2wiki":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_400_filtered.jsonl")
+    elif args.dataset.lower() == "literaryqa":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_51docs_stratified.jsonl")
+    else:
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+
+    # -------------------------
+    
     limit_str = f"_limit{args.limit}" if args.limit else ""
     working_dir = f"./data/indexes/naive_rag_{args.dataset}_{args.split}_{args.chunk_size}{limit_str}_db"
     
@@ -72,34 +69,28 @@ def main():
     print(f"      Loaded {len(documents)} documents.")
 
     print(f"[2/4] Initializing Embedding Model (BAAI/bge-m3)...")
-    # Native LlamaIndex wrapper for local HuggingFace embeddings
     embed_model = HuggingFaceEmbedding(model_name="BAAI/bge-m3")
 
     print(f"[3/4] Initializing ChromaDB and VectorStoreIndex...")
     os.makedirs(working_dir, exist_ok=True)
     
-    # Setup ChromaDB backend
     db = chromadb.PersistentClient(path=working_dir)
     collection_name = f"naive_rag_{args.dataset}"
     
-    # Clear existing collection if it exists to avoid duplication during testing
-    # Clear existing collection if it exists to avoid duplication during testing
     try:
         db.delete_collection(name=collection_name)
     except Exception:
-        pass # Collection didn't exist, which is fine
+        pass 
         
     chroma_collection = db.create_collection(name=collection_name)
     vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
     storage_context = StorageContext.from_defaults(vector_store=vector_store)
 
-    # Initialize the same smart splitter used in LightRAG and RAPTOR
     splitter = SentenceSplitter(chunk_size=args.chunk_size, chunk_overlap=args.overlap)
 
     print(f"[4/4] Building Vector Index (Applying Chunking & Embedding)...")
     start_time = time.perf_counter()
     
-    # This automatically splits documents into nodes, embeds them, and saves to Chroma
     index = VectorStoreIndex.from_documents(
         documents,
         storage_context=storage_context,
@@ -112,7 +103,6 @@ def main():
     duration = end_time - start_time
     print(f"\n[SUCCESS] Naive RAG Index built in {duration:.2f} seconds!")
     
-    # Save indexing metadata for fairness comparison
     metadata = {
         "dataset": args.dataset,
         "split": args.split,

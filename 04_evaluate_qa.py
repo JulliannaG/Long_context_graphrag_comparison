@@ -10,16 +10,40 @@ from bert_score import score as bert_score
 from sentence_transformers import SentenceTransformer, util
 
 # ==========================================
+# EXCLUDED QUERIES (SQuALITY)
+# ==========================================
+EXCLUDED_SQUALITY_IDS = {
+    "sq_doc_0_q0", "sq_doc_0_q1", "sq_doc_1_q0", "sq_doc_2_q0", "sq_doc_2_q4", 
+    "sq_doc_3_q0", "sq_doc_4_q0", "sq_doc_5_q0", "sq_doc_6_q0", "sq_doc_6_q1", 
+    "sq_doc_7_q0", "sq_doc_8_q0", "sq_doc_9_q0", "sq_doc_10_q0", "sq_doc_10_q4", 
+    "sq_doc_11_q0", "sq_doc_11_q4", "sq_doc_12_q0", "sq_doc_13_q0", "sq_doc_14_q0", 
+    "sq_doc_14_q2", "sq_doc_15_q0", "sq_doc_15_q1", "sq_doc_16_q0", "sq_doc_16_q4", 
+    "sq_doc_17_q0", "sq_doc_17_q3", "sq_doc_19_q0", "sq_doc_19_q2", "sq_doc_20_q0", 
+    "sq_doc_20_q3", "sq_doc_21_q0", "sq_doc_22_q0", "sq_doc_22_q3", "sq_doc_23_q0", 
+    "sq_doc_23_q1", "sq_doc_24_q0", "sq_doc_24_q1", "sq_doc_25_q0", "sq_doc_25_q3", 
+    "sq_doc_26_q0", "sq_doc_27_q0", "sq_doc_28_q0", "sq_doc_29_q0", "sq_doc_30_q0", 
+    "sq_doc_30_q1", "sq_doc_31_q0", "sq_doc_32_q0", "sq_doc_32_q2", "sq_doc_33_q0", 
+    "sq_doc_34_q0", "sq_doc_34_q4", "sq_doc_35_q0", "sq_doc_35_q1", "sq_doc_36_q0", 
+    "sq_doc_36_q2", "sq_doc_37_q0", "sq_doc_38_q0", "sq_doc_39_q0", "sq_doc_39_q1", 
+    "sq_doc_40_q0", "sq_doc_41_q0", "sq_doc_42_q0", "sq_doc_42_q3", "sq_doc_43_q0", 
+    "sq_doc_43_q2", "sq_doc_44_q0", "sq_doc_44_q4", "sq_doc_45_q0", "sq_doc_45_q4", 
+    "sq_doc_46_q0", "sq_doc_46_q1", "sq_doc_47_q0", "sq_doc_48_q0", "sq_doc_49_q0", 
+    "sq_doc_49_q3", "sq_doc_50_q0", "sq_doc_50_q4", "sq_doc_51_q0", "sq_doc_51_q2"
+}
+
+# ==========================================
 # MAIN EXECUTION
 # ==========================================
 def setup_argparse():
     parser = argparse.ArgumentParser(description="Automated Metrics Evaluation")
-    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag"], required=True)
+    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag", "sirerag", "graphrag"], required=True)
     parser.add_argument("--dataset", type=str, required=True)
     parser.add_argument("--split", type=str, required=True)
     parser.add_argument("--chunk_size", type=int, required=True)
-    parser.add_argument("--top_k", type=int, default=10)
+    parser.add_argument("--max_tokens", type=int, default=12000, help="Strict token budget used during generation")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of QUERIES evaluated")
+    parser.add_argument("--graphrag_method", type=str, choices=["local", "global"], default="local",
+                        help="GraphRAG query method used during generation (only used when --system graphrag)")
     return parser.parse_args()
 
 def main():
@@ -28,21 +52,24 @@ def main():
     # Paths setup
     input_dir = Path(f"results/generation/{args.dataset}")
     limit_suffix = f"_limit{args.limit}" if args.limit else ""
-    input_filename = f"{args.system}_answers_{args.dataset}_{args.split}_{args.chunk_size}_top{args.top_k}{limit_suffix}.json"
+    method_suffix = f"_{args.graphrag_method}" if args.system == "graphrag" else ""
+    system_tag = f"{args.system}{method_suffix}"
+    input_filename = f"{system_tag}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
     input_filepath = input_dir / input_filename
-    
+
     # Output directories
     metrics_dir = Path(f"results/metrics/{args.dataset}")
-    avg_dir = metrics_dir / "averages" # Nowy podfolder na średnie
-    
+    avg_dir = metrics_dir / "averages"
+
     metrics_dir.mkdir(parents=True, exist_ok=True)
     avg_dir.mkdir(parents=True, exist_ok=True)
-    
-    output_filepath = metrics_dir / f"{args.system}_metrics_{args.dataset}_{args.split}_{args.chunk_size}_top{args.top_k}{limit_suffix}.json"
-    avg_filepath = avg_dir / f"{args.system}_summary_{args.dataset}_{args.split}_{args.chunk_size}_top{args.top_k}{limit_suffix}.json"
+
+    output_filepath = metrics_dir / f"{system_tag}_metrics_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    avg_filepath = avg_dir / f"{system_tag}_summary_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
 
     if not input_filepath.exists():
         print(f"\n[ERROR] Input file not found: {input_filepath}")
+        print("Upewnij się, że plik został wygenerowany z odpowiednim budżetem tokenów (--max_tokens).")
         return
 
     print(f"\n[1/4] Loading generated answers from: {input_filepath}")
@@ -53,26 +80,36 @@ def main():
     preds = []
     refs_list = []
     valid_items = []
-    skipped = 0
+    skipped_missing_gold = 0
+    skipped_excluded = 0
 
     for item in data:
+        query_id = str(item.get("query_id", ""))
+        
+        # Omijanie problematycznych zapytań dla zbioru squality
+        if args.dataset == "squality" and query_id in EXCLUDED_SQUALITY_IDS:
+            skipped_excluded += 1
+            continue
+
         gold = item.get("golden_answer", "NOT_FOUND")
         if gold == "NOT_FOUND":
-            skipped += 1
+            skipped_missing_gold += 1
             continue
             
         pred = item.get("predicted_answer", "")
         golds = [g.strip() for g in gold.split(" | ") if g.strip()]
         
         if not golds:
-            skipped += 1
+            skipped_missing_gold += 1
             continue
 
         preds.append(pred)
         refs_list.append(golds)
         valid_items.append(item)
 
-    print(f"      Valid items for evaluation: {len(valid_items)} (Skipped {skipped} missing golden answers)")
+    print(f"      Valid items for evaluation: {len(valid_items)}")
+    print(f"      Skipped (missing golden):   {skipped_missing_gold}")
+    print(f"      Skipped (excluded IDs):     {skipped_excluded}")
     
     if not valid_items:
         print("[ERROR] No valid items to evaluate. Exiting.")
@@ -119,9 +156,10 @@ def main():
         
     # --- CALCULATE & SAVE AVERAGES ---
     summary = {
-        "system": args.system,
+        "system": system_tag,
         "dataset": args.dataset,
         "queries_count": len(valid_items),
+        "skipped_excluded_count": skipped_excluded,
         "averages": {
             "bertscore_f1_raw": float(np.mean([item["metrics"]["bertscore_raw"]["f1"] for item in valid_items])),
             "bertscore_f1_scaled": float(np.mean([item["metrics"]["bertscore_scaled"]["f1"] for item in valid_items])),

@@ -11,7 +11,10 @@ from typing import Optional, Any
 import asyncio
 import httpx
 from tqdm import tqdm
-import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # --- LLAMA INDEX IMPORTS ---
 from llama_index.core.llms import CustomLLM, CompletionResponse, LLMMetadata
@@ -158,7 +161,14 @@ def load_processed_documents(filepath: Path, limit: Optional[int]):
 
 def main():
     args = setup_argparse()
-    docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+    
+    if args.dataset.lower() == "2wiki":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_400_filtered.jsonl")
+    elif args.dataset.lower() == "literaryqa":
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_51docs_stratified.jsonl")
+    else:
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
+
     limit_str = f"_limit{args.limit}" if args.limit else ""
     db_path = f"./data/indexes/raptor_{args.dataset}_{args.split}_{args.chunk_size}{limit_str}_db"
     
@@ -168,10 +178,13 @@ def main():
         print(f"[ERROR] Data not found: {docs_path}"); return
 
     docs = load_processed_documents(docs_path, args.limit)
-    embed_model = HuggingFaceEmbedding(model_name="BAAI/bge-m3")
+    embed_model = HuggingFaceEmbedding(model_name="BAAI/bge-m3", 
+                                       #device="cpu", 
+                                       #embed_batch_size=2
+                                       )
     
     wcss_url = "https://services.clarin-pl.eu/api/v1/oapi"
-    wcss_token = WCSS_TOKEN = os.getenv("WCSS_API_TOKEN")
+    wcss_token = os.getenv("WCSS_API_TOKEN")
 
     llm = WCSSLLM(api_url=wcss_url, api_token=wcss_token, model_name="llama3.3", cache_path=cache_file)
     db_client = chromadb.PersistentClient(path=db_path)
@@ -187,26 +200,61 @@ def main():
         if args.global_tree:
             global_docs.append(doc)
         else:
-            # ISOLATED MODE
+            # ==========================================
+            # ISOLATED MODE Z NAPRAWIONYM "SMART CHECK"
+            # ==========================================
             collection_name = f"tree_{safe_doc_id}"
-            if collection_name in [c.name for c in db_client.list_collections()]:
-                continue
+            existing_collections = [c.name for c in db_client.list_collections()]
             
+            if collection_name in existing_collections:
+                # Sprawdzamy, czy kolekcja nie jest wydmuszką
+                existing_col = db_client.get_collection(collection_name)
+                if existing_col.count() > 0:
+                    continue  # Pełen sukces, kolekcja ma wektory, bezpiecznie pomijamy!
+                else:
+                    # Kolekcja jest pusta (skrypt wywalił się po jej utworzeniu)
+                    print(f"\n      [INFO] Wykryto pustą kolekcję {collection_name}. Usuwam i ponawiam...")
+                    db_client.delete_collection(collection_name)
+            
+            # Tworzymy na nowo (lub po raz pierwszy)
             chroma_collection = db_client.create_collection(collection_name)
             vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
             try:
                 RaptorPack([doc], llm=llm, embed_model=embed_model, vector_store=vector_store, transformations=[chunker])
             except Exception as e:
-                print(f"      [ERROR] RAPTOR failure for {raw_doc_id}: {e}")
+                print(f"\n      [ERROR] RAPTOR failure for {raw_doc_id}: {e}")
 
+    # ==========================================
+    # GLOBAL MODE Z LOGIKĄ WZNAWIANIA PRACY
+    # ==========================================
     if args.global_tree and global_docs:
-        print(f"\n[RAPTOR] Building ONE massive global tree...")
+        print(f"\n[RAPTOR] Building/Updating ONE massive global tree...")
         collection_name = "global_tree"
-        if collection_name not in [c.name for c in db_client.list_collections()]:
-            chroma_collection = db_client.create_collection(collection_name)
-            vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+        
+        chroma_collection = db_client.get_or_create_collection(collection_name)
+        vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+        
+        existing_data = chroma_collection.get(include=["metadatas"])
+        processed_doc_ids = set()
+        if existing_data and existing_data["metadatas"]:
+            for meta in existing_data["metadatas"]:
+                if meta and "doc_id" in meta:
+                    processed_doc_ids.add(meta["doc_id"])
+                    
+        docs_to_process = [d for d in global_docs if d.metadata.get("doc_id") not in processed_doc_ids]
+        
+        print(f"Total docs: {len(global_docs)} | Already processed: {len(processed_doc_ids)} | Left to process: {len(docs_to_process)}")
+        
+        if len(docs_to_process) == 0:
+            print("[INFO] All documents are already in the global_tree. Skipping.")
+        else:
             try:
-                RaptorPack(global_docs, llm=llm, embed_model=embed_model, vector_store=vector_store, transformations=[chunker])
+                if len(processed_doc_ids) == 0:
+                    RaptorPack(docs_to_process, llm=llm, embed_model=embed_model, vector_store=vector_store, transformations=[chunker])
+                else:
+                    pack = RaptorPack([], llm=llm, embed_model=embed_model, vector_store=vector_store, transformations=[chunker])
+                    for doc in tqdm(docs_to_process, desc="Inserting remaining docs to global tree"):
+                        pack.insert(doc)
             except Exception as e:
                 print(f"      [ERROR] Global RAPTOR failure: {e}")
 
