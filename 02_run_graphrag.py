@@ -82,6 +82,9 @@ chunks:
   overlap: {overlap}
   group_by_columns: [id]
 
+entity_extraction:
+  max_gleanings: 0
+
 claim_extraction:
   enabled: false
   max_gleanings: 0

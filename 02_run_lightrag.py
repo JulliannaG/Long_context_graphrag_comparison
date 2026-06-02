@@ -105,6 +105,10 @@ def setup_argparse():
     # CHANGED DEFAULTS BASED ON LIGHTRAG PAPER (Sec 4.1)
     parser.add_argument("--chunk_size", type=int, default=1200)
     parser.add_argument("--overlap", type=int, default=100)
+    parser.add_argument("--corpus_file", type=str, default=None,
+                        help="Override corpus filename (relative to data/processed/{dataset}/{split}/)")
+    parser.add_argument("--index_suffix", type=str, default="",
+                        help="Suffix appended to the index directory name, e.g. '_v2'")
     return parser.parse_args()
 
 def load_processed_texts(filepath: Path, limit: Optional[int], chunk_size: int, overlap: int) -> list[str]:
@@ -140,7 +144,9 @@ def load_processed_texts(filepath: Path, limit: Optional[int], chunk_size: int, 
 def main():
     args = setup_argparse()
     
-    if args.dataset.lower() == "2wiki":
+    if args.corpus_file:
+        docs_path = Path(f"data/processed/{args.dataset}/{args.split}/{args.corpus_file}")
+    elif args.dataset.lower() == "2wiki":
         docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_400_filtered.jsonl")
     elif args.dataset.lower() == "literaryqa":
         docs_path = Path(f"data/processed/{args.dataset}/{args.split}/corpus_51docs_stratified.jsonl")
@@ -148,7 +154,7 @@ def main():
         docs_path = Path(f"data/processed/{args.dataset}/{args.split}/documents.jsonl")
 
     limit_str = f"_limit{args.limit}" if args.limit else ""
-    working_dir = f"./data/indexes/lightrag_{args.dataset}_{args.split}_{args.chunk_size}{limit_str}_db"
+    working_dir = f"./data/indexes/lightrag_{args.dataset}_{args.split}_{args.chunk_size}{limit_str}_db{args.index_suffix}"
     
     if not docs_path.exists():
         print(f"[ERROR] Source file not found: {docs_path}")

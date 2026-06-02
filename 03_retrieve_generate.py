@@ -168,29 +168,50 @@ async def lightrag_wcss_llm_func(prompt: str, system_prompt: str = None, history
                 await asyncio.sleep(2)
     return ""
 
-def get_lightrag_contexts(query: str, max_tokens: int, working_dir: str) -> list[str]:
+def get_lightrag_contexts(
+    query: str,
+    max_tokens: int,
+    working_dir: str,
+    mode: str = "hybrid",
+    top_k: int = 60,
+) -> list[str]:
     if not os.path.exists(working_dir):
         return []
-        
+
     embedding_function = EmbeddingFunc(
         embedding_dim=1024, max_token_size=8192, func=huggingface_embedding_func
     )
     rag = LightRAG(
         working_dir=working_dir,
-        llm_model_func=lightrag_wcss_llm_func, 
+        llm_model_func=lightrag_wcss_llm_func,
         llm_model_name=MODEL_NAME,
-        embedding_func=embedding_function
+        embedding_func=embedding_function,
     )
-    
-    budget_per_section = max_tokens // 3
+
+    # local mode has no global context — redistribute that budget to local+text
+    if mode == "local":
+        local_budget = max_tokens // 2
+        global_budget = 0
+        text_budget = max_tokens // 2
+    elif mode == "global":
+        local_budget = 0
+        global_budget = max_tokens // 2
+        text_budget = max_tokens // 2
+    else:  # hybrid (and mix alias): 50% raw text, 25% entities, 25% relations
+        text_budget = max_tokens // 2
+        local_budget = max_tokens // 4
+        global_budget = max_tokens // 4
+
+    # lightrag-hku==1.0.0 does not support "mix" — use "hybrid" with mix budget
+    query_mode = "hybrid" if mode == "mix" else mode
     param = QueryParam(
-        mode="hybrid", 
+        mode=query_mode,
         only_need_context=True,
-        max_token_for_text_unit=budget_per_section,
-        max_token_for_global_context=budget_per_section,
-        max_token_for_local_context=budget_per_section
+        top_k=top_k,
+        max_token_for_text_unit=text_budget,
+        max_token_for_global_context=global_budget,
+        max_token_for_local_context=local_budget,
     )
-    
     context_str = rag.query(query, param=param)
     return [context_str] if context_str and context_str.strip() else []
 
@@ -283,6 +304,14 @@ def setup_argparse():
     parser.add_argument("--index_limit", type=int, default=None)
     parser.add_argument("--graphrag_method", type=str, choices=["local", "global"], default="local",
                         help="GraphRAG query method (only used when --system graphrag)")
+    parser.add_argument("--lightrag_mode", type=str, choices=["hybrid", "local", "global", "naive", "mix"], default="hybrid",
+                        help="LightRAG retrieval mode (only used when --system lightrag)")
+    parser.add_argument("--lightrag_top_k", type=int, default=40,
+                        help="Number of entities/relations retrieved by LightRAG (top_k in QueryParam)")
+    parser.add_argument("--queries_file", type=str, default=None,
+                        help="Override queries filename (relative to data/processed/{dataset}/{split}/)")
+    parser.add_argument("--index_suffix", type=str, default=None,
+                        help="Suffix appended to the index directory name, e.g. '_v2'")
     return parser.parse_args()
 
 def main():
@@ -303,31 +332,39 @@ def main():
     print("   (Jeśli uruchamiasz to po raz pierwszy w tej sesji, może to zająć kilkadziesiąt sekund. Proszę czekać...)\n")
     # ------------------------------------------------------------------
 
-    if args.dataset == "literaryqa":
+    if args.queries_file:
+        queries_path = Path(f"data/processed/{args.dataset}/{args.split}/{args.queries_file}")
+    elif args.dataset == "literaryqa":
         queries_path = Path(f"data/processed/{args.dataset}/{args.split}/queries_1391natural_stratified.jsonl")
     elif args.dataset == "2wiki":
         queries_path = Path(f"data/processed/{args.dataset}/{args.split}/queries_400_stratified.jsonl")
     else:
         queries_path = Path(f"data/processed/{args.dataset}/{args.split}/queries.jsonl")
     idx_limit_str = f"_limit{args.index_limit}" if args.index_limit else ""
-    
+    idx_suffix = args.index_suffix or ""
+
     if args.system == "naive":
-        db_path = f"./data/indexes/naive_rag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db"
+        db_path = f"./data/indexes/naive_rag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db{idx_suffix}"
     elif args.system == "raptor":
-        db_path = f"./data/indexes/raptor_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db"
+        db_path = f"./data/indexes/raptor_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db{idx_suffix}"
     elif args.system == "lightrag":
-        db_path = f"./data/indexes/lightrag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db"
+        db_path = f"./data/indexes/lightrag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db{idx_suffix}"
     elif args.system == "sirerag":
-        db_path = f"./data/indexes/sirerag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db"
+        db_path = f"./data/indexes/sirerag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db{idx_suffix}"
     elif args.system == "graphrag":
-        db_path = f"./data/indexes/graphrag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_workspace"
+        db_path = f"./data/indexes/graphrag_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_workspace{idx_suffix}"
 
     output_dir = Path(f"results/generation/{args.dataset}")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     limit_suffix = f"_limit{args.limit}" if args.limit else ""
-    method_suffix = f"_{args.graphrag_method}" if args.system == "graphrag" else ""
-    output_filepath = output_dir / f"{args.system}{method_suffix}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    if args.system == "graphrag":
+        method_suffix = f"_{args.graphrag_method}"
+    elif args.system == "lightrag" and args.lightrag_mode != "hybrid":
+        method_suffix = f"_{args.lightrag_mode}"
+    else:
+        method_suffix = ""
+    output_filepath = output_dir / f"{args.system}{method_suffix}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
 
     with open(queries_path, "r", encoding="utf-8") as f:
         queries = [json.loads(line) for line in f if line.strip()]
@@ -354,7 +391,7 @@ def main():
         print(f"\n[CRITICAL ERROR] Katalog z bazą {db_path} NIE ISTNIEJE!")
         return
 
-    checkpoint_path = output_dir / f"{args.system}{method_suffix}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}_checkpoint.jsonl"
+    checkpoint_path = output_dir / f"{args.system}{method_suffix}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}_checkpoint.jsonl"
     processed_ids = set()
     if checkpoint_path.exists():
         with open(checkpoint_path, "r", encoding="utf-8") as cf:
@@ -392,7 +429,9 @@ def main():
                 elif args.system == "raptor":
                     contexts = get_raptor_forest_contexts(q_text, args.max_tokens, db_path, embed_model)
                 elif args.system == "lightrag":
-                    contexts = get_lightrag_contexts(q_text, args.max_tokens, db_path)
+                    contexts = get_lightrag_contexts(q_text, args.max_tokens, db_path,
+                                                     mode=args.lightrag_mode,
+                                                     top_k=args.lightrag_top_k)
                 elif args.system == "sirerag":
                     raptor_db_path = f"./data/indexes/raptor_{args.dataset}_{args.split}_{args.chunk_size}{idx_limit_str}_db"
                     contexts = get_sirerag_contexts(q_text, args.max_tokens, raptor_db_path, db_path, embed_model)

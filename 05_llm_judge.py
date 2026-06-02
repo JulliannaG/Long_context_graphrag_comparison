@@ -21,8 +21,8 @@ WCSS_URL_DIRECT = "https://services.clarin-pl.eu/api/v1/oapi/chat/completions"
 OPENAI_TOKEN = os.getenv("OPENAI_API_KEY")
 OPENAI_URL_DIRECT = "https://api.openai.com/v1/chat/completions"
 
-#MODEL_NAME_LOCAL = "llama3.3"
-MODEL_NAME_LOCAL = "gpt-4o-mini"
+MODEL_NAME_LOCAL = "llama3.3"
+#MODEL_NAME_LOCAL = "gpt-4o-mini"
 MODEL_NAME_OPENAI = "gpt-4o-mini"
 
 # ==========================================
@@ -132,6 +132,12 @@ Data:
 [RETRIEVED CONTEXT]: {contexts}
 [GENERATED ANSWER]: {generated}
 
+IMPORTANT NOTE: 
+The [GOLDEN ANSWER] can contain multiple valid reference summaries provided by different annotators. 
+You MUST evaluate the [GENERATED ANSWER] against the SINGLE reference answer that is most similar to it. 
+DO NOT penalize the Generated Answer in Task 1 and 2 for missing information that belongs to the other alternative reference answers.
+
+
 Task 1: BINARY CORRECTNESS (0 or 1)
 Does the Generated Answer contain the core correct information required by the Golden Answer?
 1 - Yes, the core truth is present.
@@ -186,25 +192,35 @@ def setup_argparse():
     parser.add_argument("--workers", type=int, default=5, help="Number of parallel requests to API")
     parser.add_argument("--graphrag_method", type=str, choices=["local", "global"], default="local",
                         help="GraphRAG query method used during generation (only used when --system graphrag)")
+    parser.add_argument("--lightrag_mode", type=str, choices=["hybrid", "local", "global", "mix"], default="hybrid",
+                        help="LightRAG retrieval mode used during generation (only used when --system lightrag)")
+    parser.add_argument("--index_suffix", type=str, default=None,
+                        help="Suffix used during generation, e.g. '_v2'")
     return parser.parse_args()
 
 def main():
     args = setup_argparse()
-    
+
     limit_suffix = f"_limit{args.limit}" if args.limit else ""
-    method_suffix = f"_{args.graphrag_method}" if args.system == "graphrag" else ""
+    idx_suffix = args.index_suffix or ""
+    if args.system == "graphrag":
+        method_suffix = f"_{args.graphrag_method}"
+    elif args.system == "lightrag" and args.lightrag_mode != "hybrid":
+        method_suffix = f"_{args.lightrag_mode}"
+    else:
+        method_suffix = ""
     system_tag = f"{args.system}{method_suffix}"
 
-    input_filename = f"{system_tag}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    input_filename = f"{system_tag}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
     input_path = Path(f"results/generation/{args.dataset}") / input_filename
 
     output_dir = Path(f"results/llm_judge/{args.dataset}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{system_tag}_judged_{args.api}_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    output_path = output_dir / f"{system_tag}_judged_{args.api}_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
 
     averages_dir = Path(f"results/llm_judge/{args.dataset}/averages")
     averages_dir.mkdir(parents=True, exist_ok=True)
-    averages_path = averages_dir / f"avg_{system_tag}_{args.api}_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    averages_path = averages_dir / f"avg_{system_tag}_{args.api}_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
 
     if not input_path.exists():
         print(f"\n[ERROR] Input file not found: {input_path}")

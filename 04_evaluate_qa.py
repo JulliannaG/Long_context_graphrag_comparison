@@ -44,17 +44,27 @@ def setup_argparse():
     parser.add_argument("--limit", type=int, default=None, help="Limit number of QUERIES evaluated")
     parser.add_argument("--graphrag_method", type=str, choices=["local", "global"], default="local",
                         help="GraphRAG query method used during generation (only used when --system graphrag)")
+    parser.add_argument("--lightrag_mode", type=str, choices=["hybrid", "local", "global", "mix"], default="hybrid",
+                        help="LightRAG retrieval mode used during generation (only used when --system lightrag)")
+    parser.add_argument("--index_suffix", type=str, default=None,
+                        help="Suffix used during generation, e.g. '_v2'")
     return parser.parse_args()
 
 def main():
     args = setup_argparse()
-    
+
     # Paths setup
     input_dir = Path(f"results/generation/{args.dataset}")
     limit_suffix = f"_limit{args.limit}" if args.limit else ""
-    method_suffix = f"_{args.graphrag_method}" if args.system == "graphrag" else ""
+    idx_suffix = args.index_suffix or ""
+    if args.system == "graphrag":
+        method_suffix = f"_{args.graphrag_method}"
+    elif args.system == "lightrag" and args.lightrag_mode != "hybrid":
+        method_suffix = f"_{args.lightrag_mode}"
+    else:
+        method_suffix = ""
     system_tag = f"{args.system}{method_suffix}"
-    input_filename = f"{system_tag}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    input_filename = f"{system_tag}_answers_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
     input_filepath = input_dir / input_filename
 
     # Output directories
@@ -64,8 +74,8 @@ def main():
     metrics_dir.mkdir(parents=True, exist_ok=True)
     avg_dir.mkdir(parents=True, exist_ok=True)
 
-    output_filepath = metrics_dir / f"{system_tag}_metrics_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
-    avg_filepath = avg_dir / f"{system_tag}_summary_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}.json"
+    output_filepath = metrics_dir / f"{system_tag}_metrics_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
+    avg_filepath = avg_dir / f"{system_tag}_summary_{args.dataset}_{args.split}_{args.chunk_size}_tokens{args.max_tokens}{limit_suffix}{idx_suffix}.json"
 
     if not input_filepath.exists():
         print(f"\n[ERROR] Input file not found: {input_filepath}")
