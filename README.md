@@ -111,15 +111,6 @@ python 05_llm_judge.py --system lightrag --dataset literaryqa --split test \
     --chunk_size 600 --max_tokens 30000 --lightrag_mode mix --api wcss --workers 10
 ```
 
-### Utility Scripts
-
-| Script | Purpose |
-|--------|---------|
-| `calculate_averages.py` | Compute averages from a (possibly incomplete) LLM judge file |
-| `calculate_averages_by_category.py` | Break down LLM judge scores per question category |
-| `compare_judge_scores.py` | Find queries where system A scored low and system B scored high |
-| `collect_averages.py` | Gather all scattered average files into `results/averages/` |
-
 ### Data Preparation Scripts (`00_*.py`)
 
 | Script | Purpose |
@@ -143,15 +134,6 @@ python 05_llm_judge.py --system lightrag --dataset literaryqa --split test \
 | `lightrag` | Knowledge graph + vector retrieval | LightRAG working directory |
 | `graphrag` | Community-based knowledge graph (Microsoft) | GraphRAG workspace |
 | `sirerag` | RAPTOR trees + re-ranked vector retrieval | RAPTOR + SireRAG index dirs |
-
-**RAPTOR innovation:** dynamic tree depth — stops recursion when clustering no longer yields compression, instead of building to a fixed depth.
-
-**LightRAG query modes:**
-- `hybrid` — local + global graph retrieval, equal token budget split (33/33/33)
-- `mix` — KG + vector retrieval, text-heavy split (50% chunks, 25% entities, 25% relations)
-- `local` — entity-focused retrieval
-- `global` — community/summary-based retrieval
-- `naive` — plain vector search
 
 ---
 
