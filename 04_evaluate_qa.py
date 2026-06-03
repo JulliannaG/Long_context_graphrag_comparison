@@ -36,7 +36,7 @@ EXCLUDED_SQUALITY_IDS = {
 # ==========================================
 def setup_argparse():
     parser = argparse.ArgumentParser(description="Automated Metrics Evaluation")
-    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag", "sirerag", "graphrag"], required=True)
+    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag", "sirerag", "graphrag", "adaptive_lightrag"], required=True)
     parser.add_argument("--dataset", type=str, required=True)
     parser.add_argument("--split", type=str, required=True)
     parser.add_argument("--chunk_size", type=int, required=True)
