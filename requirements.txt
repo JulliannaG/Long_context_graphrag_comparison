@@ -1,0 +1,41 @@
+# Core ML / embeddings
+torch==2.10.0
+transformers==5.3.0
+sentence-transformers==5.2.3
+huggingface-hub==1.8.0
+
+# LlamaIndex
+llama-index==0.14.15
+llama-index-core==0.14.15
+llama-index-embeddings-huggingface==0.6.1
+llama-index-embeddings-openai==0.5.2
+llama-index-vector-stores-chroma==0.5.5
+llama-index-llms-openai==0.7.7
+
+# RAPTOR (installed from local path)
+# llama-index-packs-raptor @ /home/jula/VirtualEnvironment/raptor_pack/llama-index-packs-raptor
+
+# RAG systems
+chromadb==1.5.5
+lightrag-hku==1.0.0
+graphrag==0.3.3
+
+# LLM APIs
+openai==1.109.1
+httpx==0.28.1
+requests==2.32.5
+
+# Evaluation
+bert-score==0.3.13
+scikit-learn==1.8.0
+scipy==1.12.0
+
+# Data
+datasets==3.6.0
+pandas==2.3.3
+numpy==1.26.4
+
+# Utilities
+python-dotenv==1.2.2
+tiktoken==0.7.0
+tqdm==4.67.3

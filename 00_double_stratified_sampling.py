@@ -10,6 +10,7 @@ def setup_argparse():
     parser.add_argument("--split", type=str, default="test", help="Dataset split to process (e.g., test, dev)")
     parser.add_argument("--num_docs", type=int, default=51, help="Target number of books in the sampled corpus")
     parser.add_argument("--random_seed", type=int, default=4, help="Random seed for reproducibility")
+    parser.add_argument("--output_suffix", type=str, default="", help="Optional suffix appended to output filenames (e.g. '_v2')")
     return parser.parse_args()
 
 def main():
@@ -129,8 +130,8 @@ def main():
     # ==========================================
     # STEP 5: EXPORT RESULTS
     # ==========================================
-    out_docs = base_dir / f"corpus_{args.num_docs}docs_stratified.jsonl"
-    out_queries = base_dir / f"queries_{len(sampled_queries_df)}natural_stratified.jsonl"
+    out_docs = base_dir / f"corpus_{args.num_docs}docs_stratified{args.output_suffix}.jsonl"
+    out_queries = base_dir / f"queries_{len(sampled_queries_df)}natural_stratified{args.output_suffix}.jsonl"
     
     # Drop helper columns before saving
     docs_to_save = sampled_docs_df.drop(columns=['length_tier', 'word_count', 'match_id']).to_dict(orient='records')

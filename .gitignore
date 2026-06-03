@@ -5,3 +5,24 @@
 \results
 .env
 \session_20260313T142157Z
+\notes
+__pycache__/
+*.pyc
+*.pyo
+\Scripts
+\not_used
+
+# Unused dataset loaders
+src/data_loader/datasets/fiqa2018.py
+src/data_loader/datasets/gutenqa.py
+src/data_loader/datasets/gutenqa_concat.py
+src/data_loader/datasets/musique.py
+src/data_loader/datasets/narrativeqa.py
+src/data_loader/datasets/natural_questions.py
+src/data_loader/datasets/nfcorpus.py
+src/data_loader/datasets/poquad.py
+src/data_loader/datasets/qasper.py
+src/data_loader/datasets/scifact.py
+src/data_loader/datasets/squad.py
+src/data_loader/datasets/novelqa.py
+src/data_loader/datasets/triviaqa_span_annotated.py

@@ -181,7 +181,7 @@ You MUST return ONLY a valid JSON object, without any markdown formatting or ext
 
 def setup_argparse():
     parser = argparse.ArgumentParser(description="LLM-as-a-Judge Evaluation (Multithreaded with Resume)")
-    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag", "sirerag", "graphrag"], required=True)
+    parser.add_argument("--system", type=str, choices=["naive", "raptor", "lightrag", "sirerag", "graphrag", "adaptive_lightrag"], required=True)
     parser.add_argument("--dataset", type=str, required=True)
     parser.add_argument("--split", type=str, required=True)
     parser.add_argument("--chunk_size", type=int, required=True)
