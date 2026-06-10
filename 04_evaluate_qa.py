@@ -10,27 +10,6 @@ from bert_score import score as bert_score
 from sentence_transformers import SentenceTransformer, util
 
 # ==========================================
-# EXCLUDED QUERIES (SQuALITY)
-# ==========================================
-EXCLUDED_SQUALITY_IDS = {
-    "sq_doc_0_q0", "sq_doc_0_q1", "sq_doc_1_q0", "sq_doc_2_q0", "sq_doc_2_q4", 
-    "sq_doc_3_q0", "sq_doc_4_q0", "sq_doc_5_q0", "sq_doc_6_q0", "sq_doc_6_q1", 
-    "sq_doc_7_q0", "sq_doc_8_q0", "sq_doc_9_q0", "sq_doc_10_q0", "sq_doc_10_q4", 
-    "sq_doc_11_q0", "sq_doc_11_q4", "sq_doc_12_q0", "sq_doc_13_q0", "sq_doc_14_q0", 
-    "sq_doc_14_q2", "sq_doc_15_q0", "sq_doc_15_q1", "sq_doc_16_q0", "sq_doc_16_q4", 
-    "sq_doc_17_q0", "sq_doc_17_q3", "sq_doc_19_q0", "sq_doc_19_q2", "sq_doc_20_q0", 
-    "sq_doc_20_q3", "sq_doc_21_q0", "sq_doc_22_q0", "sq_doc_22_q3", "sq_doc_23_q0", 
-    "sq_doc_23_q1", "sq_doc_24_q0", "sq_doc_24_q1", "sq_doc_25_q0", "sq_doc_25_q3", 
-    "sq_doc_26_q0", "sq_doc_27_q0", "sq_doc_28_q0", "sq_doc_29_q0", "sq_doc_30_q0", 
-    "sq_doc_30_q1", "sq_doc_31_q0", "sq_doc_32_q0", "sq_doc_32_q2", "sq_doc_33_q0", 
-    "sq_doc_34_q0", "sq_doc_34_q4", "sq_doc_35_q0", "sq_doc_35_q1", "sq_doc_36_q0", 
-    "sq_doc_36_q2", "sq_doc_37_q0", "sq_doc_38_q0", "sq_doc_39_q0", "sq_doc_39_q1", 
-    "sq_doc_40_q0", "sq_doc_41_q0", "sq_doc_42_q0", "sq_doc_42_q3", "sq_doc_43_q0", 
-    "sq_doc_43_q2", "sq_doc_44_q0", "sq_doc_44_q4", "sq_doc_45_q0", "sq_doc_45_q4", 
-    "sq_doc_46_q0", "sq_doc_46_q1", "sq_doc_47_q0", "sq_doc_48_q0", "sq_doc_49_q0", 
-    "sq_doc_49_q3", "sq_doc_50_q0", "sq_doc_50_q4", "sq_doc_51_q0", "sq_doc_51_q2"
-}
-
 # ==========================================
 # MAIN EXECUTION
 # ==========================================
@@ -91,16 +70,8 @@ def main():
     refs_list = []
     valid_items = []
     skipped_missing_gold = 0
-    skipped_excluded = 0
 
     for item in data:
-        query_id = str(item.get("query_id", ""))
-        
-        # Omijanie problematycznych zapytań dla zbioru squality
-        if args.dataset == "squality" and query_id in EXCLUDED_SQUALITY_IDS:
-            skipped_excluded += 1
-            continue
-
         gold = item.get("golden_answer", "NOT_FOUND")
         if gold == "NOT_FOUND":
             skipped_missing_gold += 1
@@ -119,7 +90,6 @@ def main():
 
     print(f"      Valid items for evaluation: {len(valid_items)}")
     print(f"      Skipped (missing golden):   {skipped_missing_gold}")
-    print(f"      Skipped (excluded IDs):     {skipped_excluded}")
     
     if not valid_items:
         print("[ERROR] No valid items to evaluate. Exiting.")
