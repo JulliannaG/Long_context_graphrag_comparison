@@ -117,7 +117,6 @@ Loads generation results and computes:
 
 Multi-reference handling: when a query has multiple gold answers (pipe-separated), BERTScore and semantic similarity each use the best-matching reference.
 
-SQuALITY exclusions: 80 summary-type queries (hardcoded `EXCLUDED_SQUALITY_IDS`) are skipped.
 
 Outputs:
 - `results/metrics/{dataset}/{system}_metrics_*.json` — per-query metrics
@@ -264,19 +263,15 @@ Examples:
 
 | Parameter | Default | What it controls |
 |---|---|---|
-| `mode` | `"mix"` | `"local"` / `"global"` / `"hybrid"` / `"naive"` / `"mix"` / `"bypass"` |
-| `top_k` | 40 | Entities (local) or relationships (global) retrieved from the KG |
-| `chunk_top_k` | 20 | Raw text chunks retrieved from vector search |
-| `max_entity_tokens` | 6 000 | Token budget for entity context |
-| `max_relation_tokens` | 8 000 | Token budget for relationship context |
-| `max_total_tokens` | 30 000 | Hard cap over all context (entities + relations + chunks + prompt) |
+| `mode` | `"hybrid"` | `"local"` / `"global"` / `"hybrid"` / `"naive"` |
+| `top_k` | 60 | Number of entities and relations retrieved from the knowledge graph per query |
+| `max_token_for_text_unit` | 4 000 | Token budget for raw text chunks (directly from source documents) |
+| `max_token_for_global_context` | 4 000 | Token budget for global context (relations and communities in the graph) |
+| `max_token_for_local_context` | 4 000 | Token budget for local context (entities and their immediate neighbours) |
 | `only_need_context` | `False` | Return retrieved context only, skip LLM generation |
-| `enable_rerank` | `True` | Rerank retrieved chunks (warns if no reranker model configured) |
 | `response_type` | `"Multiple Paragraphs"` | Hint to LLM about output format |
-| `hl_keywords` / `ll_keywords` | `[]` | Manually inject high/low-level keywords to bias retrieval |
-| `conversation_history` | `[]` | Multi-turn history sent to LLM |
 
-The **ratio knobs** are `max_entity_tokens`, `max_relation_tokens`, and `max_total_tokens` — shifting the balance between graph knowledge (entities/relations) and raw text chunks.
+The three token-budget parameters (`max_token_for_text_unit`, `max_token_for_local_context`, `max_token_for_global_context`) control the balance between raw text and graph knowledge. In most experiments the default equal split (4 000 / 4 000 / 4 000) was preserved, following the system's built-in 1/3–1/3–1/3 proportion.
 
 ---
 
